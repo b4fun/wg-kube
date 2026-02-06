@@ -92,11 +92,12 @@ discover_hub() {
 }
 
 # get_node_annotation reads an annotation from a given node.
+# Uses jsonpath bracket notation to handle slashes and dots in annotation keys.
 get_node_annotation() {
     local node="$1"
     local annotation="$2"
     ${KUBECTL} get node "${node}" \
-        -o jsonpath="{.metadata.annotations.${annotation//\//$'\\/'}}" \
+        -o jsonpath="{.metadata.annotations['${annotation}']}" \
         2>/dev/null || true
 }
 
