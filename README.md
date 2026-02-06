@@ -40,7 +40,8 @@ kubectl label node <hub-node> wireguard.kube/hub=true
 |---|---|---|
 | `--annotation-prefix` | `wireguard.kube/` | Prefix for all annotations and labels |
 | `--listen-port` | `51820` | WireGuard UDP listen port |
-| `--address` | `100.96.0.1/24` | WireGuard interface address (CIDR) |
+| `--address` | `100.96.0.1/32` | WireGuard interface address (CIDR) |
+| `--allowed-ips` | _(same as `--address`)_ | CIDRs the hub advertises to spokes (published as annotation) |
 | `--node-name` | `$NODE_NAME` | Kubernetes node name |
 | `--interface` | `wg0` | WireGuard interface name |
 | `--private-key-file` | _(generate new)_ | Path to existing private key file |
@@ -64,6 +65,7 @@ All keys use the configurable prefix (default `wireguard.kube/`).
 |---|---|---|---|
 | `wireguard.kube/public-key` | Hub node | Auto | The hub's WireGuard public key (base64). Set automatically by the controller on startup. Peers can read this to configure their own WireGuard tunnel. |
 | `wireguard.kube/endpoint` | Hub node | Auto | The hub's WireGuard endpoint (`IP:port`). Set automatically by the controller from the node's ExternalIP. |
+| `wireguard.kube/allowed-ips` | Hub node | Auto | CIDRs the hub advertises to spokes (defaults to `--address`). Spokes use this to configure which traffic routes through the hub. |
 | `wireguard.kube/public-key` | Peer node | Yes | The peer's WireGuard public key (base64). Required for the controller to configure the peer. |
 | `wireguard.kube/endpoint` | Peer node | No | The peer's WireGuard endpoint (`IP:port`). If omitted, the hub waits for the peer to initiate the connection. |
 | `wireguard.kube/allowed-ips` | Peer node | No | Comma-separated CIDRs the peer is allowed to route (e.g., `10.0.0.0/24, 10.1.0.0/24`). Defaults to the peer node's `InternalIP/32` if not set. |
@@ -96,6 +98,32 @@ go build -o wg-kube .
 # Build container image
 docker build -t ghcr.io/<owner>/wg-kube:latest .
 ```
+
+## Spoke Peer
+
+The `spoke/wg-spoke.sh` script runs on a Kubernetes node to act as a WireGuard
+spoke peer. It generates a key pair, registers itself via node annotations, then
+discovers the hub node by label (`wireguard.kube/hub=true`) and polls it for its
+public key and endpoint. When the hub config changes (or on first discovery), it
+writes a local `wg-quick` config and restarts the interface.
+
+```bash
+# Run on a spoke node (requires wg, wg-quick, kubectl on the host)
+export WG_ADDRESS=100.96.0.2/32
+./spoke/wg-spoke.sh
+```
+
+| Environment Variable | Default | Description |
+|---|---|---|
+| `KUBECONFIG` | `/etc/kubernetes/kubelet.conf` | Path to kubeconfig |
+| `NODE_NAME` | `$(hostname)` | This node's Kubernetes name |
+| `WG_INTERFACE` | `wg0` | WireGuard interface name |
+| `WG_ADDRESS` | `100.96.0.2/32` | Local WireGuard address (CIDR) |
+| `WG_LISTEN_PORT` | `51820` | Local listen port |
+| `WG_ALLOWED_IPS` | `$WG_ADDRESS` | CIDRs to advertise to hub |
+| `HUB_ALLOWED_IPS` | _(hub's annotation)_ | CIDRs to route through the hub (overrides hub's `allowed-ips` annotation) |
+| `ANNOTATION_PREFIX` | `wireguard.kube/` | Annotation/label prefix |
+| `POLL_INTERVAL` | `10` | Seconds between hub polls |
 
 ## Known Limitations
 

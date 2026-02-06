@@ -39,7 +39,7 @@ spec:
           args:
             - --annotation-prefix=wireguard.kube/
             - --listen-port=51820
-            - --address=100.96.0.1/24
+            - --address=100.96.0.1/32
             - --interface=wg0
           env:
             - name: NODE_NAME
