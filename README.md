@@ -127,6 +127,58 @@ export WG_ADDRESS=100.96.0.2/32
 | `WG_DAEMONIZE` | `false` | Fork the poll loop into the background so the script returns immediately (for cloud-init) |
 | `WG_LOG_FILE` | `/var/log/wg-spoke.log` | Log file path when daemonized |
 
+## CNI Integration (Cilium)
+
+This project expects [Cilium](https://cilium.io/) as the cluster CNI. Spoke peer
+nodes must use their WireGuard tunnel IP (e.g. `100.96.0.2`) as the Kubernetes
+node IP so that Cilium can route pod traffic through the WireGuard overlay.
+
+On the spoke node, set `--node-ip` on the kubelet to the WireGuard address:
+
+```
+--node-ip=100.96.0.2
+```
+
+The WireGuard spoke script should be run during cloud-init (with
+`WG_DAEMONIZE=true`) **before** the kubelet starts, so the `wg0` interface and
+its address are available when the kubelet comes up.
+
+### How it works
+
+Cilium operates in a flat Layer 3 routing model. When a pod on one node needs to
+reach a pod on another node, Cilium's agent looks up the destination node's
+`InternalIP` and either tunnels (VXLAN/Geneve) or direct-routes the packet to
+that address, depending on the configured
+[routing mode](https://docs.cilium.io/en/stable/network/concepts/routing/).
+Either way, the kernel resolves how to reach the destination node IP using the
+regular routing table.
+
+By setting `--node-ip` to the WireGuard tunnel address on spoke nodes:
+
+1. The kubelet registers the node's `InternalIP` as the WireGuard address
+   (e.g. `100.96.0.2`).
+2. Cilium's agent on every node discovers this address via the Kubernetes Node
+   object and uses it as the destination for that node's pods.
+3. When a pod on an AKS node sends traffic to a pod on a spoke node, Cilium
+   forwards the packet toward `100.96.0.2`. The kernel routes it through `wg0`
+   (since `wg-quick` installed a route for `100.96.0.2/32` via the WireGuard
+   interface), and WireGuard encrypts and delivers it to the spoke over the
+   public internet.
+4. The reverse path works the same way — the spoke's Cilium agent sends traffic
+   to the hub's WireGuard address (`100.96.0.1`), which traverses the tunnel
+   back.
+
+This works with both Cilium tunnel mode (VXLAN/Geneve) and native routing mode.
+In tunnel mode, Cilium encapsulates pod packets inside a VXLAN/Geneve header
+addressed to the node IP — WireGuard then encrypts the outer packet. In native
+routing mode, Cilium expects the underlying network to route pod CIDRs between
+nodes — the hub's `--allowed-ips` must include the spoke's pod CIDR and vice
+versa so WireGuard carries the pod traffic directly.
+
+Either way, the WireGuard overlay is transparent to Cilium. Cilium sees a set of
+node IPs that happen to be reachable over WireGuard, and its normal routing
+logic works without any special configuration.
+
 ## Known Limitations
 
 - Each peer change causes a brief WireGuard interface restart (`wg-quick down/up`),
