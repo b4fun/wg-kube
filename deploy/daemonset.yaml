@@ -23,6 +23,12 @@ spec:
         - key: "wireguard.kube/hub"
           operator: "Exists"
           effect: "NoSchedule"
+      # Load the WireGuard kernel module before the main container starts.
+      # wg-quick's `ip link add wg0 type wireguard` requires the module to be
+      # loaded, but the module may not be auto-loaded on all node images. A
+      # separate privileged init container with the host's /lib/modules mounted
+      # ensures modprobe can find and load the module regardless of the main
+      # container's filesystem.
       initContainers:
         - name: load-module
           image: alpine:3.21
