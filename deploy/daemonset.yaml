@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: wg-kube
+  namespace: wireguard
+  labels:
+    app: wg-kube
+spec:
+  selector:
+    matchLabels:
+      app: wg-kube
+  template:
+    metadata:
+      labels:
+        app: wg-kube
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      serviceAccountName: wg-kube
+      nodeSelector:
+        wireguard.kube/hub: "true"
+      tolerations:
+        - key: "wireguard.kube/hub"
+          operator: "Exists"
+          effect: "NoSchedule"
+      initContainers:
+        - name: load-module
+          image: alpine:3.21
+          command: ["modprobe", "wireguard"]
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - name: lib-modules
+              mountPath: /lib/modules
+              readOnly: true
+      containers:
+        - name: wg-kube
+          image: wg-kube:latest
+          args:
+            - --annotation-prefix=wireguard.kube/
+            - --listen-port=51820
+            - --address=100.96.0.1/24
+            - --interface=wg0
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          securityContext:
+            capabilities:
+              add:
+                - NET_ADMIN
+                - SYS_MODULE
+          ports:
+            - containerPort: 51820
+              hostPort: 51820
+              protocol: UDP
+              name: wireguard
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "500m"
+      volumes:
+        - name: lib-modules
+          hostPath:
+            path: /lib/modules
+            type: Directory
