@@ -17,6 +17,9 @@
 #   HUB_ALLOWED_IPS   — CIDRs to route through the hub (default: hub's WG address)
 #   ANNOTATION_PREFIX — annotation/label prefix (default: wireguard.kube/)
 #   POLL_INTERVAL     — seconds between poll iterations (default: 10)
+#   WG_DAEMONIZE      — if set to "true", fork the poll loop into the background
+#                        so cloud-init or other callers don't block (default: false)
+#   WG_LOG_FILE       — log file path when daemonized (default: /var/log/wg-spoke.log)
 #
 
 set -euo pipefail
@@ -29,6 +32,8 @@ WG_LISTEN_PORT="${WG_LISTEN_PORT:-51820}"
 HUB_ALLOWED_IPS="${HUB_ALLOWED_IPS:-}"
 ANNOTATION_PREFIX="${ANNOTATION_PREFIX:-wireguard.kube/}"
 POLL_INTERVAL="${POLL_INTERVAL:-10}"
+WG_DAEMONIZE="${WG_DAEMONIZE:-false}"
+WG_LOG_FILE="${WG_LOG_FILE:-/var/log/wg-spoke.log}"
 
 KUBECTL="kubectl --kubeconfig=${KUBECONFIG}"
 WG_CONFIG_DIR="/etc/wireguard"
@@ -129,10 +134,7 @@ restart_wg() {
 
 # --- Main loop ---
 
-main() {
-    generate_keys
-    register_peer
-
+poll_loop() {
     log "Watching for hub node (label ${HUB_LABEL}=true), polling every ${POLL_INTERVAL}s..."
 
     while true; do
@@ -179,10 +181,28 @@ main() {
     done
 }
 
+main() {
+    generate_keys
+    register_peer
+
+    if [[ "${WG_DAEMONIZE}" == "true" ]]; then
+        log "Daemonizing poll loop (log: ${WG_LOG_FILE})..."
+        poll_loop >> "${WG_LOG_FILE}" 2>&1 &
+        local pid=$!
+        echo "${pid}" > /var/run/wg-spoke.pid
+        log "Poll loop running in background (PID ${pid})"
+        # Disown so the shell can exit without waiting for the child
+        disown "${pid}"
+    else
+        poll_loop
+    fi
+}
+
 # Handle shutdown
 cleanup() {
     log "Shutting down..."
     wg-quick down "${WG_INTERFACE}" 2>/dev/null || true
+    rm -f /var/run/wg-spoke.pid
     exit 0
 }
 trap cleanup SIGINT SIGTERM

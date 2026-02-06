@@ -124,6 +124,8 @@ export WG_ADDRESS=100.96.0.2/32
 | `HUB_ALLOWED_IPS` | _(hub's annotation)_ | CIDRs to route through the hub (overrides hub's `allowed-ips` annotation) |
 | `ANNOTATION_PREFIX` | `wireguard.kube/` | Annotation/label prefix |
 | `POLL_INTERVAL` | `10` | Seconds between hub polls |
+| `WG_DAEMONIZE` | `false` | Fork the poll loop into the background so the script returns immediately (for cloud-init) |
+| `WG_LOG_FILE` | `/var/log/wg-spoke.log` | Log file path when daemonized |
 
 ## Known Limitations
 
